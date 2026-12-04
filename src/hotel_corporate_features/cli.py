@@ -36,6 +36,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
     audit_parser.add_argument("--request-id", default=None, help="Optional filter by request_id")
     audit_parser.add_argument("--limit", type=int, default=500, help="Maximum audit entries to export")
 
+    calib_parser = subparsers.add_parser(
+        "calibration-rollback",
+        help="Run the multi-city shared calibration sample withdrawal and scoped rollback scenario",
+    )
+    calib_parser.add_argument("--scenario", required=True, help="Path to calibration rollback scenario JSON")
+    calib_parser.add_argument("--output", default=None, help="Optional file path to save scenario report")
+
     serve_parser = subparsers.add_parser("serve", help="Start standard-library ThreadingHTTPServer API")
     serve_parser.add_argument("--host", default=None, help="Bind host address")
     serve_parser.add_argument("--port", type=int, default=None, help="Bind TCP port")
@@ -94,6 +101,12 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
             limit=args.limit,
         )
         _emit_json(exported.to_dict())
+        return 0
+
+    if args.command == "calibration-rollback":
+        scenario = _load_json_file(args.scenario)
+        report = pipeline.run_calibration_rollback_scenario(scenario)
+        _emit_json(report, output_path=args.output)
         return 0
 
     if args.command == "recommend":

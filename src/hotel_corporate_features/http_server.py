@@ -18,6 +18,14 @@ API_ROUTE_CATALOG: list[dict[str, str]] = [
     {"method": "POST", "path": "/api/v1/recommendations/rank", "summary": "Run full 7-module corporate hotel recommendation"},
     {"method": "GET", "path": "/api/v1/audit/records", "summary": "Query persisted booking feature audit ledger"},
     {"method": "POST", "path": "/api/v1/audit/export", "summary": "Atomically export audit snapshot JSON"},
+    {"method": "POST", "path": "/api/v1/calibration/samples/ingest", "summary": "Register versioned calibration sample batches with city sharing lineage"},
+    {"method": "POST", "path": "/api/v1/calibration/versions/activate", "summary": "Build and/or activate a calibration version (换版)"},
+    {"method": "GET", "path": "/api/v1/calibration/snapshot", "summary": "Pin/inspect the current immutable calibration version snapshot"},
+    {"method": "POST", "path": "/api/v1/calibration/rollback/plan", "summary": "Judge per-city rollback scope for recalled samples without applying"},
+    {"method": "POST", "path": "/api/v1/calibration/withdraw", "summary": "Withdraw shared calibration batches, exclude samples, and apply scoped rollback"},
+    {"method": "POST", "path": "/api/v1/calibration/recalibrate", "summary": "Run supplementary city recalibration with last-good recovery on failure"},
+    {"method": "GET", "path": "/api/v1/calibration/plans", "summary": "List recorded rollback scope plans"},
+    {"method": "GET", "path": "/api/v1/calibration/status", "summary": "Calibration registry status, versions, and serving city artifacts"},
 ]
 
 
@@ -100,6 +108,28 @@ class CorporateHotelRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if route == "/api/v1/calibration/snapshot":
+                with self.server.pipeline_lock:
+                    snapshot = self.server.pipeline.calibration_snapshot()
+                self._send_json(HTTPStatus.OK, snapshot.to_dict())
+                return
+
+            if route == "/api/v1/calibration/status":
+                with self.server.pipeline_lock:
+                    status = self.server.pipeline.calibration_status()
+                self._send_json(HTTPStatus.OK, status)
+                return
+
+            if route == "/api/v1/calibration/plans":
+                limit = int(query.get("limit", ["50"])[0])
+                with self.server.pipeline_lock:
+                    plans = self.server.pipeline.calibration_service.list_plans(limit=limit)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"count": len(plans), "plans": [plan.to_dict() for plan in plans]},
+                )
+                return
+
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"error": "not_found", "path": route},
@@ -160,6 +190,106 @@ class CorporateHotelRequestHandler(BaseHTTPRequestHandler):
                         limit=limit,
                     )
                 self._send_json(HTTPStatus.OK, exported.to_dict())
+                return
+
+            if route == "/api/v1/calibration/samples/ingest":
+                with self.server.pipeline_lock:
+                    batches = self.server.pipeline.ingest_calibration_samples(body)
+                    snapshot = self.server.pipeline.calibration_snapshot()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "registered_count": len(batches),
+                        "batches": [batch.to_dict() for batch in batches],
+                        "snapshot": snapshot.to_dict(),
+                    },
+                )
+                return
+
+            if route == "/api/v1/calibration/versions/activate":
+                version_id = body.get("version_id")
+                if not version_id:
+                    raise ValueError("Payload must provide 'version_id'")
+                with self.server.pipeline_lock:
+                    if body.get("build", False):
+                        manifest = self.server.pipeline.build_calibration_version(
+                            str(version_id),
+                            parent_version_id=body.get("parent_version_id"),
+                            activate=bool(body.get("activate", True)),
+                            note=str(body.get("note", "")),
+                        )
+                    else:
+                        manifest = self.server.pipeline.activate_calibration_version(str(version_id))
+                    snapshot = self.server.pipeline.calibration_snapshot()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"version": manifest.to_dict(), "snapshot": snapshot.to_dict()},
+                )
+                return
+
+            if route == "/api/v1/calibration/rollback/plan":
+                with self.server.pipeline_lock:
+                    plan = self.server.pipeline.plan_calibration_rollback(
+                        batch_ids=body.get("batch_ids"),
+                        sample_ids=body.get("sample_ids"),
+                        reason=str(body.get("reason", "dry-run rollback scope assessment")),
+                    )
+                self._send_json(HTTPStatus.OK, plan.to_dict())
+                return
+
+            if route == "/api/v1/calibration/withdraw":
+                with self.server.pipeline_lock:
+                    for city_code in body.get("inject_recalibration_failure_cities") or []:
+                        self.server.pipeline.arm_calibration_recalibration_failure(
+                            str(city_code),
+                            times=int(body.get("recalibration_failure_times", 1)),
+                            message=body.get("recalibration_failure_message"),
+                        )
+                    batch_ids = body.get("batch_ids") or []
+                    sample_ids = body.get("sample_ids") or []
+                    if batch_ids:
+                        plan = self.server.pipeline.withdraw_calibration_batches(
+                            batch_ids,
+                            reason=str(body.get("reason", "多城共用校准样本撤回")),
+                            apply=bool(body.get("apply", True)),
+                        )
+                    else:
+                        plan = self.server.pipeline.withdraw_calibration_samples(
+                            sample_ids,
+                            reason=str(body.get("reason", "校准样本撤回")),
+                            apply=bool(body.get("apply", True)),
+                        )
+                    snapshot = self.server.pipeline.calibration_snapshot()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"rollback_plan": plan.to_dict(), "snapshot": snapshot.to_dict()},
+                )
+                return
+
+            if route == "/api/v1/calibration/recalibrate":
+                with self.server.pipeline_lock:
+                    if body.get("inject_failure_city"):
+                        self.server.pipeline.arm_calibration_recalibration_failure(
+                            str(body["inject_failure_city"]),
+                            times=int(body.get("inject_failure_times", 1)),
+                            message=body.get("failure_message"),
+                        )
+                    if body.get("clear_failures", False):
+                        self.server.pipeline.clear_calibration_recalibration_failures(
+                            body.get("city_code")
+                        )
+                    results = self.server.pipeline.recalibrate_cities(
+                        body.get("city_codes"),
+                        raise_on_error=bool(body.get("raise_on_error", False)),
+                    )
+                    snapshot = self.server.pipeline.calibration_snapshot()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "results": [item.to_dict() for item in results],
+                        "snapshot": snapshot.to_dict(),
+                    },
+                )
                 return
 
             self._send_json(

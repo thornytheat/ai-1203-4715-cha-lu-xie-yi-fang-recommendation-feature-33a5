@@ -1,0 +1,409 @@
+{
+  "scenario_id": "CAL-ROLLBACK-MULTICITY-20261204",
+  "title": "新版校准启用后多城共用样本撤回的范围化回退",
+  "description": "新版城市级温度校准 calib-v2-multicity 启用后，一批由 SH 所有、被 HZ/NJ 借用的多城共用校准样本 BATCH-MULTI-SHARED-01 被合规撤回。SH 另有本市独立样本批次BATCH-SH-INDEP-02，GZ 拥有完全独立的 BATCH-GZ-INDEP-03。服务依据校准证据血缘逐城判定回退范围：SH 凭独立证据补做校准（本场景注入一次补做失败以验证 last-good沿用），HZ/NJ 无独立依据则范围化退回旧版 calib-v1-global 基线，GZ 不受影响。",
+  "legacy_version": {
+    "version_id": "calib-v1-global",
+    "temperature": 1.65,
+    "min_confidence_to_pass": 0.55,
+    "note": "旧版全局温度校准（整批退回的目标基线）"
+  },
+  "new_version": {
+    "version_id": "calib-v2-multicity",
+    "parent_version_id": "calib-v1-global",
+    "note": "新版多城城市级校准（按城市证据拟合温度）"
+  },
+  "withdrawal": {
+    "batch_ids": [
+      "BATCH-MULTI-SHARED-01"
+    ],
+    "reason": "多城共用校准样本因来源合规资质失效被撤回，撤回样本禁止再参与校准",
+    "apply": true
+  },
+  "inject_recalibration_failure_cities": [
+    "SH"
+  ],
+  "recalibration_failure_times": 1,
+  "recalibration_failure_message": "校准补做失败：温度拟合服务暂时不可用，沿用城市最近一次有效校准",
+  "retry_recalibration": true,
+  "batches": [
+    {
+      "batch_id": "BATCH-MULTI-SHARED-01",
+      "owner_city_code": "SH",
+      "shared_city_codes": [
+        "HZ",
+        "NJ"
+      ],
+      "created_at": "2026-11-20T09:00:00+08:00",
+      "note": "多城共用校准样本批次（SH 样本所在城市，HZ/NJ 借用）",
+      "samples": [
+        {
+          "sample_id": "SHARED-S00",
+          "logit": 0.9,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S01",
+          "logit": 1.1,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S02",
+          "logit": 1.3,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S03",
+          "logit": 0.7,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S04",
+          "logit": 1.0,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S05",
+          "logit": 1.2,
+          "label": 1
+        },
+        {
+          "sample_id": "SHARED-S06",
+          "logit": -0.9,
+          "label": 0
+        },
+        {
+          "sample_id": "SHARED-S07",
+          "logit": -1.1,
+          "label": 0
+        },
+        {
+          "sample_id": "SHARED-S08",
+          "logit": -1.3,
+          "label": 0
+        },
+        {
+          "sample_id": "SHARED-S09",
+          "logit": -0.7,
+          "label": 0
+        },
+        {
+          "sample_id": "SHARED-S10",
+          "logit": -1.0,
+          "label": 0
+        },
+        {
+          "sample_id": "SHARED-S11",
+          "logit": -1.2,
+          "label": 0
+        }
+      ]
+    },
+    {
+      "batch_id": "BATCH-SH-INDEP-02",
+      "owner_city_code": "SH",
+      "shared_city_codes": [],
+      "created_at": "2026-11-22T09:00:00+08:00",
+      "note": "SH 本市独立校准样本（不与其他城市共用）",
+      "samples": [
+        {
+          "sample_id": "SHIND-S00",
+          "logit": 0.9,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S01",
+          "logit": 1.1,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S02",
+          "logit": 1.3,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S03",
+          "logit": 0.7,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S04",
+          "logit": 1.0,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S05",
+          "logit": 1.2,
+          "label": 1
+        },
+        {
+          "sample_id": "SHIND-S06",
+          "logit": -0.9,
+          "label": 0
+        },
+        {
+          "sample_id": "SHIND-S07",
+          "logit": -1.1,
+          "label": 0
+        },
+        {
+          "sample_id": "SHIND-S08",
+          "logit": -1.3,
+          "label": 0
+        },
+        {
+          "sample_id": "SHIND-S09",
+          "logit": -0.7,
+          "label": 0
+        },
+        {
+          "sample_id": "SHIND-S10",
+          "logit": -1.0,
+          "label": 0
+        },
+        {
+          "sample_id": "SHIND-S11",
+          "logit": -1.2,
+          "label": 0
+        }
+      ]
+    },
+    {
+      "batch_id": "BATCH-GZ-INDEP-03",
+      "owner_city_code": "GZ",
+      "shared_city_codes": [],
+      "created_at": "2026-11-21T09:00:00+08:00",
+      "note": "GZ 完全独立校准样本批次",
+      "samples": [
+        {
+          "sample_id": "GZOWN-S00",
+          "logit": 0.9,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S01",
+          "logit": 1.1,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S02",
+          "logit": 1.3,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S03",
+          "logit": 0.7,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S04",
+          "logit": 1.0,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S05",
+          "logit": 1.2,
+          "label": 1
+        },
+        {
+          "sample_id": "GZOWN-S06",
+          "logit": -0.9,
+          "label": 0
+        },
+        {
+          "sample_id": "GZOWN-S07",
+          "logit": -1.1,
+          "label": 0
+        },
+        {
+          "sample_id": "GZOWN-S08",
+          "logit": -1.3,
+          "label": 0
+        },
+        {
+          "sample_id": "GZOWN-S09",
+          "logit": -0.7,
+          "label": 0
+        },
+        {
+          "sample_id": "GZOWN-S10",
+          "logit": -1.0,
+          "label": 0
+        },
+        {
+          "sample_id": "GZOWN-S11",
+          "logit": -1.2,
+          "label": 0
+        }
+      ]
+    }
+  ],
+  "recommendations": [
+    {
+      "booking_request": {
+        "request_id": "REQ-CAL-SH-20261204",
+        "employee_id": "EMP-SH-4217",
+        "department_code": "PROC-OPS",
+        "city_code": "SH",
+        "city_tier": "tier1",
+        "district_code": "LUJIAZUI",
+        "employee_grade": "L2",
+        "booking_timestamp": "2026-12-04T10:00:00+08:00",
+        "nights": 2,
+        "need_breakfast": true,
+        "require_vat_invoice": true
+      },
+      "candidate_hotels": [
+        {
+          "schema_version": "v2",
+          "hotel_id": "HTL-SH-CALIB-BORDER",
+          "room_plan_id": "PLAN-SH-CALIB-BORDER",
+          "hotel_name": "SH校准边界可订验证协议房",
+          "city_code": "SH",
+          "district_code": "LUJIAZUI",
+          "chain_group_code": "atour",
+          "property_star_rating": 4.0,
+          "contract_rate_cny": "620.00",
+          "breakfast_tier": "none",
+          "breakfast_addon_cny": "0.00",
+          "refund_policy_code": "free_anytime",
+          "commute_distance_km": 5.8,
+          "vat_invoice_supported": true,
+          "historical_fulfillment_rate": 0.92,
+          "base_compliance_logit": -0.25,
+          "historical_impression_position": 3,
+          "feature_updated_at": "2026-12-03T22:00:00+08:00",
+          "is_newly_signed": false
+        }
+      ]
+    },
+    {
+      "booking_request": {
+        "request_id": "REQ-CAL-HZ-20261204",
+        "employee_id": "EMP-HZ-4217",
+        "department_code": "PROC-OPS",
+        "city_code": "HZ",
+        "city_tier": "tier1",
+        "district_code": "WULIN",
+        "employee_grade": "L2",
+        "booking_timestamp": "2026-12-04T10:00:00+08:00",
+        "nights": 2,
+        "need_breakfast": true,
+        "require_vat_invoice": true
+      },
+      "candidate_hotels": [
+        {
+          "schema_version": "v2",
+          "hotel_id": "HTL-HZ-CALIB-BORDER",
+          "room_plan_id": "PLAN-HZ-CALIB-BORDER",
+          "hotel_name": "HZ校准边界可订验证协议房",
+          "city_code": "HZ",
+          "district_code": "WULIN",
+          "chain_group_code": "atour",
+          "property_star_rating": 4.0,
+          "contract_rate_cny": "620.00",
+          "breakfast_tier": "none",
+          "breakfast_addon_cny": "0.00",
+          "refund_policy_code": "free_anytime",
+          "commute_distance_km": 5.8,
+          "vat_invoice_supported": true,
+          "historical_fulfillment_rate": 0.92,
+          "base_compliance_logit": -0.25,
+          "historical_impression_position": 3,
+          "feature_updated_at": "2026-12-03T22:00:00+08:00",
+          "is_newly_signed": false
+        }
+      ]
+    },
+    {
+      "booking_request": {
+        "request_id": "REQ-CAL-NJ-20261204",
+        "employee_id": "EMP-NJ-4217",
+        "department_code": "PROC-OPS",
+        "city_code": "NJ",
+        "city_tier": "tier1",
+        "district_code": "XINJIEKOU",
+        "employee_grade": "L2",
+        "booking_timestamp": "2026-12-04T10:00:00+08:00",
+        "nights": 2,
+        "need_breakfast": true,
+        "require_vat_invoice": true
+      },
+      "candidate_hotels": [
+        {
+          "schema_version": "v2",
+          "hotel_id": "HTL-NJ-CALIB-BORDER",
+          "room_plan_id": "PLAN-NJ-CALIB-BORDER",
+          "hotel_name": "NJ校准边界可订验证协议房",
+          "city_code": "NJ",
+          "district_code": "XINJIEKOU",
+          "chain_group_code": "atour",
+          "property_star_rating": 4.0,
+          "contract_rate_cny": "620.00",
+          "breakfast_tier": "none",
+          "breakfast_addon_cny": "0.00",
+          "refund_policy_code": "free_anytime",
+          "commute_distance_km": 5.8,
+          "vat_invoice_supported": true,
+          "historical_fulfillment_rate": 0.92,
+          "base_compliance_logit": -0.25,
+          "historical_impression_position": 3,
+          "feature_updated_at": "2026-12-03T22:00:00+08:00",
+          "is_newly_signed": false
+        }
+      ]
+    },
+    {
+      "booking_request": {
+        "request_id": "REQ-CAL-GZ-20261204",
+        "employee_id": "EMP-GZ-4217",
+        "department_code": "PROC-OPS",
+        "city_code": "GZ",
+        "city_tier": "tier1",
+        "district_code": "ZHUJIANGNEWTOWN",
+        "employee_grade": "L2",
+        "booking_timestamp": "2026-12-04T10:00:00+08:00",
+        "nights": 2,
+        "need_breakfast": true,
+        "require_vat_invoice": true
+      },
+      "candidate_hotels": [
+        {
+          "schema_version": "v2",
+          "hotel_id": "HTL-GZ-CALIB-BORDER",
+          "room_plan_id": "PLAN-GZ-CALIB-BORDER",
+          "hotel_name": "GZ校准边界可订验证协议房",
+          "city_code": "GZ",
+          "district_code": "ZHUJIANGNEWTOWN",
+          "chain_group_code": "atour",
+          "property_star_rating": 4.0,
+          "contract_rate_cny": "620.00",
+          "breakfast_tier": "none",
+          "breakfast_addon_cny": "0.00",
+          "refund_policy_code": "free_anytime",
+          "commute_distance_km": 5.8,
+          "vat_invoice_supported": true,
+          "historical_fulfillment_rate": 0.92,
+          "base_compliance_logit": -0.25,
+          "historical_impression_position": 3,
+          "feature_updated_at": "2026-12-03T22:00:00+08:00",
+          "is_newly_signed": false
+        }
+      ]
+    }
+  ],
+  "expected_outcomes": {
+    "before_withdrawal_all_cities_pass": true,
+    "plan_affected_cities": [
+      "SH",
+      "HZ",
+      "NJ"
+    ],
+    "sh_disposition": "recalibrate",
+    "hz_nj_disposition": "rollback_baseline",
+    "gz_disposition": "unchanged",
+    "sh_after_failed_recalibration_keeps_previous_result": true,
+    "hz_nj_after_withdrawal_rooms_not_released": true,
+    "gz_remains_bookable": true
+  }
+}

@@ -15,3 +15,6 @@ hotel-corporate-features = "hotel_corporate_features.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

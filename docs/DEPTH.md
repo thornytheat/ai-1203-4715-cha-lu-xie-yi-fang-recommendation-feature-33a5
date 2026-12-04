@@ -16,16 +16,18 @@
 | M5 | 合规精排与校准评估 (`compliance_score_eval`) | 差标规则核验、温度缩放置信度校准降低 ECE、马氏距离与能量门限 OOD 拒识、空候选/全负桶零除安全返回 | `src/hotel_corporate_features/compliance_score_eval/contracts.py`、`src/hotel_corporate_features/compliance_score_eval/service.py` | `tests/test_compliance_score_eval.py` |
 | M6 | 协议房多路融合排序 (`room_bundle_ranker`) | 协议价余量/含早/退改/通勤四路异构分数分位数校准 + RRF 秩融合，结合 IPS 逆倾向加权纠偏曝光位置偏置 | `src/hotel_corporate_features/room_bundle_ranker/contracts.py`、`src/hotel_corporate_features/room_bundle_ranker/service.py` | `tests/test_room_bundle_ranker.py` |
 | M7 | 订房特征审计台账 (`booking_feature_audit`) | 绑定差标规则版本、特征编码哈希与排序回执 SHA-256 的 SQLite WAL 审计记录，支持完整性校验与原子 JSON 快照导出 | `src/hotel_corporate_features/booking_feature_audit/contracts.py`、`src/hotel_corporate_features/booking_feature_audit/service.py` | `tests/test_booking_feature_audit.py` |
+| M8 | 合规校准换版与撤回回退 (`calibration_versioning`) | 校准样本批次城市归属/多城共用血缘、不可变校准版本与推荐快照钉住、撤回样本永久排除、按证据血缘逐城判定回退范围（独立证据补做/借用城市范围化退回旧版/无关城市不变）、补做失败 last-good 沿用 | `src/hotel_corporate_features/calibration_versioning/contracts.py`、`src/hotel_corporate_features/calibration_versioning/service.py`（M5 命名空间再导出 `compliance_score_eval/versioning.py`） | `tests/test_calibration_version_switch.py` |
 
 ## 模块依赖 DAG
 
 - `M1 (travel_policy_codec)` 与 `M2 (hotel_feature_vault)` 为零跨模块依赖基础层。
 - `M3 (encoder_compat_layer)` -> 仅导入 `M2` 公开门面。
 - `M4 (cold_property_fallback)` -> 仅导入 `M2`、`M3` 公开门面。
-- `M5 (compliance_score_eval)` -> 仅导入 `M1`、`M4` 公开门面。
+- `M5 (compliance_score_eval)` -> 仅导入 `M1`、`M4` 公开门面；其校准评估支持注入 M8 钉住的城市校准快照（鸭子类型，不反向依赖）。
+- `M8 (calibration_versioning)` -> 拟合温度时惰性复用 `M5` 的网格 NLL 温度拟合语义；不依赖编排层。
 - `M6 (room_bundle_ranker)` -> 仅导入 `M1`、`M5` 公开门面。
-- `M7 (booking_feature_audit)` -> 仅导入 `M1`、`M3`、`M4`、`M5`、`M6` 公开门面。
-- 顶层编排 `pipeline.py` 串联 M1..M7，无循环依赖且不穿透子包私有实现。
+- `M7 (booking_feature_audit)` -> 仅导入 `M1`、`M3`、`M4`、`M5`、`M6` 公开门面，并以鸭子类型接收 M8 快照写入台账绑定列。
+- 顶层编排 `pipeline.py` 串联 M1..M8，无循环依赖且不穿透子包私有实现。
 
 ## 深度陷阱落地矩阵（8 条 TRAP）
 
@@ -39,3 +41,4 @@
 | TRAP-44 | 未校准置信度盲目放行与 OOD 高置信误判 | 温度缩放拟合降低 ECE，联合标准化马氏距离与能量门限拦截分布外离群样本并压低放行置信度 | `src/hotel_corporate_features/compliance_score_eval/service.py` | `tests/test_compliance_score_eval.py` |
 | TRAP-50 | 多路异构分数直接相加与曝光位置偏置 | 四路异构分数执行分位数校准 + RRF 秩融合保障正比例缩放不变性，并引入质量门控 IPS 逆倾向加权纠偏低曝光房源 | `src/hotel_corporate_features/room_bundle_ranker/service.py` | `tests/test_room_bundle_ranker.py` |
 | TRAP-54 | 计算图环依赖与配置变更后陈旧复用 | Kahn 拓扑排序检测特征转换阶段环依赖，缓存键绑定代码版本、配置哈希与上游输入摘要实现配置变更自动失效重算 | `src/hotel_corporate_features/encoder_compat_layer/service.py` | `tests/test_encoder_compat_layer.py` |
+| TRAP-58 | 共用校准样本撤回后的回退范围误判与换版并发错版 | 撤回样本进入永久排除集；以城市在役校准的证据血缘命中关系逐城判定范围（独立证据城市补做校准并在失败时沿用 last-good，借用城市范围化退回旧版基线，无关城市不变）；每次推荐钉住不可变 `CalibrationSnapshot`，房型评估/排序门槛与审计台账绑定同一 `snapshot_id`/版本/修订号，服务锁与 HTTP 锁保证换版并发下房型去留与台账同版 | `src/hotel_corporate_features/calibration_versioning/service.py`、`src/hotel_corporate_features/pipeline.py`、`src/hotel_corporate_features/booking_feature_audit/service.py` | `tests/test_calibration_version_switch.py` |

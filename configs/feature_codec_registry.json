@@ -65,6 +65,16 @@
     "ood_energy_threshold": 2.4,
     "min_confidence_to_pass": 0.55
   },
+  "calibration_versioning": {
+    "default_version_id": "calib-v1-global",
+    "min_independent_samples": 2,
+    "min_fit_samples": 2,
+    "require_label_balance": true,
+    "rollback_borrowed_without_independent": true,
+    "legacy_baseline_temperature": 1.65,
+    "legacy_min_confidence_to_pass": 0.55,
+    "recalibration_failure_message": "校准补做失败：温度拟合服务暂时不可用，沿用城市最近一次有效校准"
+  },
   "fusion_ranking": {
     "rrf_k": 35.0,
     "channel_weights": {

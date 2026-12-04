@@ -194,8 +194,47 @@ class ComplianceScoreEvalService:
         self,
         context: TravelBookingContext,
         bundle: ResolvedFeatureBundle,
+        calibration: Any | None = None,
     ) -> ComplianceEvaluation:
-        """Evaluate one resolved hotel bundle for policy compliance, calibration, and OOD."""
+        """Evaluate one resolved hotel bundle for policy compliance, calibration, and OOD.
+
+        ``calibration`` may be a pinned ``CalibrationSnapshot`` (resolved per bundle
+        city) or a single ``CityCalibration``-like artifact carrying the versioned
+        temperature/pass threshold. When omitted, the service's static calibration
+        config is used (backward compatible).
+        """
+        city_calibration = self._resolve_city_calibration(calibration, bundle.record.city_code)
+        effective_temperature = (
+            float(city_calibration.temperature)
+            if city_calibration is not None
+            else self._temperature
+        )
+        effective_min_confidence = (
+            float(city_calibration.min_confidence_to_pass)
+            if city_calibration is not None
+            else self._min_confidence
+        )
+        # A pinned snapshot is the single version pin for the whole recommendation:
+        # every evaluation reports the snapshot/decision version, even when the resolved
+        # city artifact is a scoped legacy-baseline rollback. The city artifact's own
+        # origin version remains available via the audit payload lineage.
+        is_pinned_snapshot = calibration is not None and hasattr(calibration, "calibration_for")
+        if is_pinned_snapshot:
+            calibration_version_id = getattr(calibration, "version_id", None)
+        elif city_calibration is not None:
+            calibration_version_id = getattr(city_calibration, "version_id", None)
+        else:
+            calibration_version_id = None
+        calibration_scope_revision = (
+            getattr(calibration, "scope_revision", None)
+            if is_pinned_snapshot
+            else (getattr(city_calibration, "scope_revision", None) if city_calibration is not None else None)
+        )
+        calibration_basis = (
+            getattr(city_calibration, "basis", None) if city_calibration is not None else None
+        )
+        calibration_snapshot_id = getattr(calibration, "snapshot_id", None)
+
         record = bundle.record
         encoded = bundle.encoded
 
@@ -255,7 +294,7 @@ class ComplianceScoreEvalService:
             - 0.9 * len(violations)
         )
         uncalibrated_prob = _sigmoid(raw_logit)
-        calibrated_prob = self.calibrate_logit(raw_logit)
+        calibrated_prob = self.calibrate_logit(raw_logit, temperature=effective_temperature)
 
         # Energy-based OOD indicator combines high logit magnitude under distribution shift
         energy_score = abs(raw_logit) * 0.25 + mahalanobis * 0.55
@@ -269,7 +308,7 @@ class ComplianceScoreEvalService:
         is_eligible = (
             not ood_rejected
             and not violations
-            and calibrated_prob >= self._min_confidence
+            and calibrated_prob >= effective_min_confidence
         )
         return ComplianceEvaluation(
             hotel_id=record.hotel_id,
@@ -283,19 +322,36 @@ class ComplianceScoreEvalService:
             raw_logit=raw_logit,
             uncalibrated_probability=uncalibrated_prob,
             calibrated_confidence=calibrated_prob,
-            calibration_temperature=self._temperature,
+            calibration_temperature=effective_temperature,
             mahalanobis_distance=mahalanobis,
             energy_score=energy_score,
             ood_rejected=ood_rejected,
             ood_reasons=tuple(sorted(set(ood_reasons))),
             is_eligible=is_eligible,
             bundle=bundle,
+            calibration_version_id=calibration_version_id,
+            calibration_scope_revision=(
+                int(calibration_scope_revision) if calibration_scope_revision is not None else None
+            ),
+            calibration_basis=calibration_basis,
+            calibration_snapshot_id=calibration_snapshot_id,
         )
+
+    @staticmethod
+    def _resolve_city_calibration(calibration: Any | None, city_code: str) -> Any | None:
+        """Resolve a pinned snapshot to the city artifact, or pass through a single artifact."""
+        if calibration is None:
+            return None
+        resolver = getattr(calibration, "calibration_for", None)
+        if callable(resolver):
+            return resolver(city_code)
+        return calibration
 
     def evaluate_batch(
         self,
         context: TravelBookingContext,
         bundles: Sequence[ResolvedFeatureBundle],
+        calibration_snapshot: Any | None = None,
     ) -> ComplianceEvaluationBatch:
         """Evaluate candidate room bundles with safe handling for empty or all-rejected pools."""
         if not bundles:
@@ -309,7 +365,10 @@ class ComplianceScoreEvalService:
                 evaluations=(),
             )
 
-        evaluations = tuple(self.evaluate_bundle(context, bundle) for bundle in bundles)
+        evaluations = tuple(
+            self.evaluate_bundle(context, bundle, calibration=calibration_snapshot)
+            for bundle in bundles
+        )
         eligible_count = sum(1 for item in evaluations if item.is_eligible)
         ood_count = sum(1 for item in evaluations if item.ood_rejected)
         policy_rejected_count = sum(

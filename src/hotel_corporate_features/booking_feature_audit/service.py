@@ -70,13 +70,33 @@ class BookingFeatureAuditService:
                     top_room_plan_id TEXT,
                     payload_sha256 TEXT NOT NULL,
                     recorded_at TEXT NOT NULL,
-                    audit_payload_json TEXT NOT NULL
+                    audit_payload_json TEXT NOT NULL,
+                    calibration_version_id TEXT,
+                    calibration_scope_revision INTEGER,
+                    calibration_snapshot_id TEXT
                 );
                 CREATE INDEX IF NOT EXISTS idx_audit_request_id
                     ON booking_audit_ledger (request_id, recorded_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_audit_config_hash
                     ON booking_audit_ledger (feature_config_hash);
                 """
+            )
+            # Migrate databases created by older releases that lack calibration binding columns.
+            existing_columns = {row["name"] for row in conn.execute("PRAGMA table_info(booking_audit_ledger)").fetchall()}
+            for column, declaration in (
+                ("calibration_version_id", "TEXT"),
+                ("calibration_scope_revision", "INTEGER"),
+                ("calibration_snapshot_id", "TEXT"),
+            ):
+                if column not in existing_columns:
+                    conn.execute(
+                        f"ALTER TABLE booking_audit_ledger ADD COLUMN {column} {declaration}"
+                    )
+            # The calibration index can only be created after the columns exist
+            # (on both fresh and migrated databases).
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_audit_calibration_version "
+                "ON booking_audit_ledger (calibration_version_id)"
             )
 
     def journal_mode(self) -> str:
@@ -91,12 +111,27 @@ class BookingFeatureAuditService:
         evaluation_batch: ComplianceEvaluationBatch,
         ranking_result: RoomRankingResult,
         cache_stats: CacheStatsSnapshot,
+        calibration_snapshot: Any | None = None,
     ) -> BookingAuditEntry:
-        """Persist a tamper-evident audit entry tying policy version and feature hash to ranking."""
+        """Persist a tamper-evident audit entry tying policy/feature/calibration versions to ranking.
+
+        ``calibration_snapshot`` is the single immutable calibration version pin used
+        by this recommendation's evaluations; the ledger row and payload bind its
+        version/revision so room retention and the ledger always describe the same
+        calibration version even under concurrent version switches.
+        """
         context = policy_result.context
         recorded_at = datetime.now(timezone.utc).isoformat()
         fallback_count = sum(1 for bundle in resolved_bundles if bundle.fallback_trace.used_fallback)
         top_room = ranking_result.ranked_rooms[0] if ranking_result.ranked_rooms else None
+
+        calibration_version_id = getattr(calibration_snapshot, "version_id", None)
+        calibration_scope_revision = getattr(calibration_snapshot, "scope_revision", None)
+        calibration_snapshot_id = getattr(calibration_snapshot, "snapshot_id", None)
+        calibration_city = None
+        if calibration_snapshot is not None:
+            city_artifact = calibration_snapshot.calibration_for(context.city_code)
+            calibration_city = city_artifact.to_dict() if hasattr(city_artifact, "to_dict") else None
 
         audit_payload: dict[str, Any] = {
             "policy_resolution": {
@@ -139,6 +174,27 @@ class BookingFeatureAuditService:
                 "ips_enabled": ranking_result.ips_enabled,
                 "ranked_hotel_ids": [room.hotel_id for room in ranking_result.ranked_rooms],
             },
+            "calibration_versioning": {
+                "calibration_version_id": calibration_version_id,
+                "calibration_snapshot_id": calibration_snapshot_id,
+                "calibration_scope_revision": calibration_scope_revision,
+                "rollback_plan_id": getattr(calibration_snapshot, "rollback_plan_id", None),
+                "request_city_calibration": calibration_city,
+                "evaluated_calibration_versions": sorted(
+                    {
+                        item.calibration_version_id
+                        for item in evaluation_batch.evaluations
+                        if item.calibration_version_id
+                    }
+                ),
+                "evaluated_calibration_bases": sorted(
+                    {
+                        item.calibration_basis
+                        for item in evaluation_batch.evaluations
+                        if item.calibration_basis
+                    }
+                ),
+            },
         }
         canonical_payload = _canonical_json(audit_payload)
         payload_sha256 = _sha256_text(canonical_payload)
@@ -153,8 +209,9 @@ class BookingFeatureAuditService:
                     has_policy_overlap_conflict, codec_code_version, feature_config_hash,
                     evaluation_status, ranking_status, total_candidates, eligible_count,
                     fallback_count, ood_rejected_count, top_hotel_id, top_room_plan_id,
-                    payload_sha256, recorded_at, audit_payload_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    payload_sha256, recorded_at, audit_payload_json,
+                    calibration_version_id, calibration_scope_revision, calibration_snapshot_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     audit_id,
@@ -178,6 +235,9 @@ class BookingFeatureAuditService:
                     payload_sha256,
                     recorded_at,
                     canonical_payload,
+                    calibration_version_id,
+                    int(calibration_scope_revision) if calibration_scope_revision is not None else None,
+                    calibration_snapshot_id,
                 ),
             )
 
@@ -203,6 +263,11 @@ class BookingFeatureAuditService:
             payload_sha256=payload_sha256,
             recorded_at=recorded_at,
             audit_payload=audit_payload,
+            calibration_version_id=calibration_version_id,
+            calibration_scope_revision=(
+                int(calibration_scope_revision) if calibration_scope_revision is not None else None
+            ),
+            calibration_snapshot_id=calibration_snapshot_id,
         )
 
     def list_audit_entries(
@@ -300,6 +365,11 @@ class BookingFeatureAuditService:
 
     @staticmethod
     def _row_to_entry(row: sqlite3.Row) -> BookingAuditEntry:
+        row_keys = set(row.keys())
+
+        def _row_value(key: str) -> Any:
+            return row[key] if key in row_keys else None
+
         return BookingAuditEntry(
             audit_id=row["audit_id"],
             request_id=row["request_id"],
@@ -322,4 +392,11 @@ class BookingFeatureAuditService:
             payload_sha256=row["payload_sha256"],
             recorded_at=row["recorded_at"],
             audit_payload=json.loads(row["audit_payload_json"]),
+            calibration_version_id=_row_value("calibration_version_id"),
+            calibration_scope_revision=(
+                int(_row_value("calibration_scope_revision"))
+                if _row_value("calibration_scope_revision") is not None
+                else None
+            ),
+            calibration_snapshot_id=_row_value("calibration_snapshot_id"),
         )

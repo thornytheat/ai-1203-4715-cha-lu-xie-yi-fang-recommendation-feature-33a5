@@ -29,6 +29,10 @@ class ComplianceEvaluation:
     ood_reasons: tuple[str, ...]
     is_eligible: bool
     bundle: ResolvedFeatureBundle
+    calibration_version_id: str | None = None
+    calibration_scope_revision: int | None = None
+    calibration_basis: str | None = None
+    calibration_snapshot_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -44,6 +48,10 @@ class ComplianceEvaluation:
             "uncalibrated_probability": round(self.uncalibrated_probability, 6),
             "calibrated_confidence": round(self.calibrated_confidence, 6),
             "calibration_temperature": round(self.calibration_temperature, 4),
+            "calibration_version_id": self.calibration_version_id,
+            "calibration_scope_revision": self.calibration_scope_revision,
+            "calibration_basis": self.calibration_basis,
+            "calibration_snapshot_id": self.calibration_snapshot_id,
             "mahalanobis_distance": round(self.mahalanobis_distance, 6),
             "energy_score": round(self.energy_score, 6),
             "ood_rejected": self.ood_rejected,

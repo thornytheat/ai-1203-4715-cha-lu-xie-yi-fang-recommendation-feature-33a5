@@ -29,6 +29,9 @@ class BookingAuditEntry:
     payload_sha256: str
     recorded_at: str
     audit_payload: dict[str, Any]
+    calibration_version_id: str | None = None
+    calibration_scope_revision: int | None = None
+    calibration_snapshot_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -52,6 +55,9 @@ class BookingAuditEntry:
             "top_room_plan_id": self.top_room_plan_id,
             "payload_sha256": self.payload_sha256,
             "recorded_at": self.recorded_at,
+            "calibration_version_id": self.calibration_version_id,
+            "calibration_scope_revision": self.calibration_scope_revision,
+            "calibration_snapshot_id": self.calibration_snapshot_id,
             "audit_payload": self.audit_payload,
         }
 
